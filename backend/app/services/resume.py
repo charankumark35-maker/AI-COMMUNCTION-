@@ -78,13 +78,29 @@ def process_resume(db: Session, user_id: int, filename: str, file_bytes: bytes) 
     projects = extracted_data.get("projects", [])
     questions = analysis_result.get("questions", [])
 
-    # 3. Flatten skill list for storage
-    all_skills_flat = ", ".join(
-        skill for skill_list in skills.values() for skill in skill_list
-    ) if isinstance(skills, dict) else str(skills)
+    # 3. Flatten skill, project, and question lists defensively for storage
+    if isinstance(skills, dict):
+        flat_items = []
+        for val in skills.values():
+            if isinstance(val, list):
+                flat_items.extend(str(item) for item in val)
+            elif val:
+                flat_items.append(str(val))
+        all_skills_flat = ", ".join(flat_items)
+    elif isinstance(skills, list):
+        all_skills_flat = ", ".join(str(item) for item in skills)
+    else:
+        all_skills_flat = str(skills)
 
-    projects_flat = "; ".join(projects) if isinstance(projects, list) else str(projects)
-    questions_flat = " | ".join(q.get("question", "") for q in questions) if isinstance(questions, list) else str(questions)
+    projects_flat = "; ".join(
+        p.get("title") or p.get("name") or str(p) if isinstance(p, dict) else str(p)
+        for p in projects
+    ) if isinstance(projects, list) else str(projects)
+
+    questions_flat = " | ".join(
+        q.get("question", "") if isinstance(q, dict) else str(q)
+        for q in questions
+    ) if isinstance(questions, list) else str(questions)
 
     # 4. Persist
     resume_record = Resume(

@@ -178,6 +178,11 @@ def get_interview_details(
     if not record:
         raise HTTPException(status_code=404, detail="Interview record not found")
         
+    try:
+        parsed_report = json.loads(record.report_data) if record.report_data else {}
+    except (TypeError, ValueError):
+        parsed_report = {}
+
     return {
         "id": record.id,
         "session_id": record.session_id,
@@ -190,7 +195,7 @@ def get_interview_details(
         "total_questions": record.total_questions,
         "created_at": record.created_at,
         "status": "Completed",
-        "report_data": json.loads(record.report_data)
+        "report_data": parsed_report
     }
 
 # ── Delete History Endpoints ────────────────────────────────────────────────────
