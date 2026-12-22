@@ -1,5 +1,6 @@
 import json
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
@@ -12,6 +13,7 @@ from app.services.resume import process_resume, extract_text_from_file
 from app.services.gemini_service import analyze_gemini_resume_full
 
 router = APIRouter(prefix="/resume", tags=["Resume Analysis"])
+MAX_RESUME_BYTES = 5 * 1024 * 1024  # 5 MB
 
 class ResumeAnalyzeRequest(BaseModel):
     resume_id: Optional[int] = None
@@ -28,22 +30,22 @@ async def upload_resume_endpoint(
     Accept resume file (.pdf or .docx).
     Extract text from file, store record in DB, and return extracted data.
     """
-    filename_lower = file.filename.lower()
+    filename_lower = (file.filename or "").lower()
     if not (filename_lower.endswith(".pdf") or filename_lower.endswith(".docx")):
         raise HTTPException(status_code=400, detail="Only PDF (.pdf) and Word (.docx) files are supported.")
 
-    if file.size and file.size > 5 * 1024 * 1024:
+    file_bytes = await file.read(MAX_RESUME_BYTES + 1)
+    if len(file_bytes) > MAX_RESUME_BYTES:
         raise HTTPException(status_code=413, detail="File size exceeds maximum limit of 5 MB.")
 
-    file_bytes = await file.read()
-
     try:
-        result = process_resume(db, current_user.id, file.filename, file_bytes)
+        # Run blocking PDF/DOCX extraction, Gemini HTTP call, and DB write off the event loop
+        result = await run_in_threadpool(process_resume, db, current_user.id, file.filename, file_bytes)
         return result
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to process resume file: {str(e)}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to process resume file.")
 
 
 @router.post("/analyze", status_code=status.HTTP_200_OK)

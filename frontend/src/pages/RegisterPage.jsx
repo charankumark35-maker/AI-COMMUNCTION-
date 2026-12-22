@@ -56,11 +56,23 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (form.password.length < 6) { setError("Password must be at least 6 characters."); return; }
+    const payload = {
+      ...form,
+      name: form.name.trim(),
+      email: form.email.trim(),
+    };
+    if (!payload.name || !payload.email) {
+      setError("Please enter your name and email address.");
+      return;
+    }
+    if (payload.password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
-      await registerUser(form);
+      await registerUser(payload);
       setSuccess(true);
       setTimeout(() => navigate("/login"), 2000);
     } catch (err) {

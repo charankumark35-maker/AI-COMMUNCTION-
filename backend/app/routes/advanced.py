@@ -1,5 +1,6 @@
 import json
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
@@ -11,6 +12,7 @@ from app.schemas.advanced import ResumeUploadResponse, VoiceAnalyzeRequest, Voic
 from app.services.gemini_service import analyze_gemini_voice
 
 router = APIRouter(prefix="/advanced", tags=["Advanced AI"])
+MAX_RESUME_BYTES = 5 * 1024 * 1024  # 5 MB
 
 # ── Resume Interview ──────────────────────────────────────────────────────────
 
@@ -25,16 +27,15 @@ async def upload_resume(
     Returns extracted skills, detected projects, and Gemini AI-generated
     personalised interview questions.
     """
-    if not file.filename.lower().endswith(".pdf"):
+    if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are accepted.")
 
-    if file.size and file.size > 5 * 1024 * 1024:   # 5 MB guard
+    pdf_bytes = await file.read(MAX_RESUME_BYTES + 1)
+    if len(pdf_bytes) > MAX_RESUME_BYTES:
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 5 MB.")
 
-    pdf_bytes = await file.read()
-
     try:
-        result = process_resume(db, current_user.id, file.filename, pdf_bytes)
+        result = await run_in_threadpool(process_resume, db, current_user.id, file.filename, pdf_bytes)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

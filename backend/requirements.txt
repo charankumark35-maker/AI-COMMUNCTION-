@@ -5,6 +5,7 @@ pydantic==2.10.3
 pydantic-settings==2.6.1
 pyjwt==2.10.1
 passlib[bcrypt]==1.7.4
+bcrypt>=4.0.0
 python-multipart==0.0.12
 pypdf==4.3.1
 

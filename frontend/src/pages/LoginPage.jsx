@@ -45,19 +45,25 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.email || !form.password) {
+    const email = form.email.trim();
+    if (!email || !form.password) {
       setError("Please fill in all required fields.");
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const res = await loginUser(form);
+      const res = await loginUser({ email, password: form.password });
+      await login(res.data.access_token);
       setSuccess(true);
-      login(res.data.access_token);
-      setTimeout(() => navigate(from, { replace: true }), 800);
+      navigate(from, { replace: true });
     } catch (err) {
-      setError(getApiError(err, "Incorrect email or password. Please try again."));
+      setSuccess(false);
+      setError(
+        err?.response || err?.code
+          ? getApiError(err, "Incorrect email or password. Please try again.")
+          : err?.message || "Could not complete sign in. Please try again."
+      );
     } finally {
       setLoading(false);
     }

@@ -2,8 +2,8 @@ from pydantic_settings import BaseSettings
 from typing import Optional
 
 class Settings(BaseSettings):
-    # Database
-    DATABASE_URL: str
+    # Database (defaults to local SQLite if not set; use PostgreSQL in production)
+    DATABASE_URL: str = "sqlite:///./aicoach.db"
 
     # JWT
     SECRET_KEY: str
@@ -14,8 +14,9 @@ class Settings(BaseSettings):
     # Example: "https://your-app.vercel.app,https://www.yourdomain.com"
     ALLOWED_ORIGINS: Optional[str] = None
 
-    # Gemini API Key
+    # Gemini AI
     GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-1.5-flash"
 
     # Environment
     ENVIRONMENT: str = "development"  # "development" | "production"

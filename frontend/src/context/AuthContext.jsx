@@ -10,13 +10,22 @@ export function AuthProvider({ children }) {
 
   // Fetch current user from /auth/profile
   const fetchUser = useCallback(async () => {
-    if (!isAuthenticated()) { setLoading(false); return; }
+    if (!isAuthenticated()) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
     try {
       const res = await getProfile();
       setUser(res.data);
-    } catch {
-      removeToken();
+      return res.data;
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        removeToken();
+      }
       setUser(null);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -24,10 +33,15 @@ export function AuthProvider({ children }) {
 
   useEffect(() => { fetchUser(); }, [fetchUser]);
 
-  const login = (token) => {
+  const login = useCallback(async (token) => {
     saveToken(token);
-    fetchUser();          // immediately hydrate user state
-  };
+    setLoading(true);
+    const profile = await fetchUser();
+    if (!profile) {
+      throw new Error("Signed in, but could not load your profile from the backend.");
+    }
+    return profile;
+  }, [fetchUser]);
 
   const logout = () => {
     removeToken();

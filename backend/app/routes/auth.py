@@ -10,16 +10,21 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register(user: UserCreate, db: Session = Depends(get_db)):
+    clean_email = user.email.strip()
+    clean_name = user.name.strip()
+    if not clean_email or not clean_name:
+        raise HTTPException(status_code=400, detail="Name and email are required")
+
     # Check if user already exists
-    db_user = db.query(User).filter(User.email == user.email).first()
+    db_user = db.query(User).filter(User.email == clean_email).first()
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
     
     # Hash password and save new user
     hashed_password = get_password_hash(user.password)
     new_user = User(
-        name=user.name,
-        email=user.email,
+        name=clean_name,
+        email=clean_email,
         password_hash=hashed_password,
         education=user.education,
         skill_level=user.skill_level,
@@ -34,7 +39,8 @@ def register(user: UserCreate, db: Session = Depends(get_db)):
 @router.post("/login", response_model=Token)
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     # OAuth2PasswordRequestForm expects 'username', so we treat it as email
-    user = db.query(User).filter(User.email == form_data.username).first()
+    clean_email = form_data.username.strip()
+    user = db.query(User).filter(User.email == clean_email).first()
     
     if not user or not verify_password(form_data.password, user.password_hash):
         raise HTTPException(

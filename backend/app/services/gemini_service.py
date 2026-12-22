@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 import urllib.request
 import urllib.error
 from typing import Dict, Any, Optional
@@ -7,65 +8,69 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODEL = "gemini-1.5-flash"
 API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+TRANSIENT_HTTP_CODES = {429, 500, 502, 503, 504}
 
-def call_gemini_api(prompt: str, system_instruction: Optional[str] = None) -> Optional[str]:
+
+def call_gemini_api(prompt: str, system_instruction: Optional[str] = None, max_retries: int = 1) -> Optional[str]:
     """
-    Calls Google Gemini REST API securely using standard library urllib.
-    Returns raw JSON text string or None on failure.
+    Calls Google Gemini REST API securely using standard library urllib with
+    bounded timeout and a single retry for transient failures.
+    Never logs request URLs (which contain the API key).
     """
     api_key = settings.GEMINI_API_KEY
     if not api_key:
         logger.warning("GEMINI_API_KEY is not set. Falling back to local fallback logic.")
         return None
 
-    url = f"{API_BASE_URL}/{GEMINI_MODEL}:generateContent?key={api_key}"
-    
+    model = settings.GEMINI_MODEL or "gemini-1.5-flash"
+    url = f"{API_BASE_URL}/{model}:generateContent?key={api_key}"
+
     parts = []
     if system_instruction:
         parts.append({"text": f"System Instruction: {system_instruction}"})
     parts.append({"text": prompt})
 
     payload = {
-        "contents": [
-            {
-                "parts": parts
-            }
-        ],
+        "contents": [{"parts": parts}],
         "generationConfig": {
             "temperature": 0.7,
-            "responseMimeType": "application/json"
-        }
+            "responseMimeType": "application/json",
+        },
     }
+    data = json.dumps(payload).encode("utf-8")
 
-    try:
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=data,
-            headers={"Content-Type": "application/json"},
-            method="POST"
-        )
+    for attempt in range(max_retries + 1):
+        try:
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=12) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                candidates = result.get("candidates", [])
+                if candidates:
+                    parts_out = candidates[0].get("content", {}).get("parts", [])
+                    if parts_out:
+                        return parts_out[0].get("text", "")
+                return None
 
-        with urllib.request.urlopen(req, timeout=15) as response:
-            result = json.loads(response.read().decode("utf-8"))
-            
-            # Extract text from response candidate
-            candidates = result.get("candidates", [])
-            if candidates:
-                parts_out = candidates[0].get("content", {}).get("parts", [])
-                if parts_out:
-                    return parts_out[0].get("text", "")
+        except urllib.error.HTTPError as e:
+            logger.error(f"Gemini API HTTP Error {e.code}: {e.reason}")
+            if e.code in TRANSIENT_HTTP_CODES and attempt < max_retries:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            return None
+        except Exception as e:
+            logger.error(f"Gemini API request failed: {type(e).__name__}")
+            if attempt < max_retries:
+                time.sleep(1.0 * (attempt + 1))
+                continue
             return None
 
-    except urllib.error.HTTPError as e:
-        error_body = e.read().decode("utf-8") if e.fp else ""
-        logger.error(f"Gemini API HTTP Error {e.code}: {e.reason} - {error_body}")
-        return None
-    except Exception as e:
-        logger.error(f"Error communicating with Gemini API: {e}")
-        return None
+    return None
 
 def generate_gemini_question(
     category: str,
